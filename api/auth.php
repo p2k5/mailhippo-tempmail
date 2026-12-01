@@ -9,7 +9,7 @@ $action = $in['action'] ?? '';
 /* ── brute-force guard (file-based, works on shared hosting) ──
    10 failed attempts per email or per IP within 15 minutes → lockout.
    Successful logins reset the counter. */
-function rl_key(string $k): string { return sys_get_temp_dir() . '/tm_rl_' . md5($k); }
+function rl_key(string $k): string { return STATE_DIR . '/rl_' . md5($k) . '.json'; }
 function rl_fail(string $k, int $max = 10, int $window = 900): array {
     $f = rl_key($k);
     $now = time();

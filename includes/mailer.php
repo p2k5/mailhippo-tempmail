@@ -254,7 +254,7 @@ function send_mail(array $mail, array $attachments = []): array {
     } catch (Throwable $e) {
         return ['ok'=>false, 'error'=>'ساخت پیام ناموفق: ' . $e->getMessage()];
     }
-
+    $lastErr = null;
     /* ── route 1: direct MX delivery (primary) ── */
     $domain = substr(strrchr($mail['to'], '@'), 1);
     if ($domain && function_exists('fsockopen')) {
@@ -280,7 +280,9 @@ function send_mail(array $mail, array $attachments = []): array {
     $ok = @mail($mail['to'], $subjectEnc, $body, $headers, $extra);
     if (!$ok) {
         $e = error_get_last();
-        return ['ok'=>false, 'error'=>'MTA ارسال را نپذیرفت', 'detail' => ($e['message'] ?? '') . (isset($lastErr) ? ' | ' . ($lastErr['detail'] ?? '') : '')];
+        $detail = ($e['message'] ?? '');
+        if ($lastErr !== null && !empty($lastErr['detail'])) $detail .= ' | ' . $lastErr['detail'];
+        return ['ok'=>false, 'error'=>'MTA ارسال را نپذیرفت', 'detail' => $detail];
     }
     return ['ok'=>true];
 }

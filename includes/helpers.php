@@ -15,11 +15,13 @@ function json_error(string $msg, int $code = 400): void {
 function session_boot(): void {
     if (session_status() === PHP_SESSION_ACTIVE) return;
     session_name(SESSION_NAME);
+    $is_https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
+                (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
     session_set_cookie_params([
         'lifetime' => SESSION_LIFETIME,
         'path' => '/',
         'domain' => '',
-        'secure' => !empty($_SERVER['HTTPS']),
+        'secure' => $is_https,
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
@@ -67,7 +69,7 @@ function h(string $s): string {
 }
 
 function valid_username(string $u): bool {
-    return (bool)preg_match('/^[a-z0-9]([a-z0-9._-]{1,30})[a-z0-9]$/i', $u);
+    return (bool)preg_match('/^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/i', $u);
 }
 
 function valid_email(string $e): bool {
@@ -153,12 +155,19 @@ function store_attachment(array $file): array {
     if (!is_uploaded_file($file['tmp_name'] ?? '')) throw new RuntimeException('invalid upload');
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) throw new RuntimeException('upload error ' . $file['error']);
     if ($file['size'] > MAX_UPLOAD_BYTES) throw new RuntimeException('file too large');
+
+    // Validate file extension - only allow specific types
+    $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'txt', 'zip', 'rar'];
+    $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    if (!in_array($ext, $allowed_exts)) {
+        throw new RuntimeException('invalid file type');
+    }
+
     $dir = STORAGE_DIR . '/att';
     if (!is_dir($dir)) @mkdir($dir, 0750, true);
     $name = preg_replace('/[^\w.\- ]/u', '_', $file['name'] ?: 'file');
     $rel = 'att/' . bin2hex(random_bytes(12)) . '-' . $name;
-    if (!move_uploaded_file($file['tmp_name'], STORAGE_DIR . '/' . $rel)
-        && !rename($file['tmp_name'], STORAGE_DIR . '/' . $rel)) {
+    if (!move_uploaded_file($file['tmp_name'], STORAGE_DIR . '/' . $rel)) {
         throw new RuntimeException('store failed');
     }
     return [$name, $rel, (int)$file['size']];

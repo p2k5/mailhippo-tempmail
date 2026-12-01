@@ -27,6 +27,7 @@ if (!is_dir(STATE_DIR)) @mkdir(STATE_DIR, 0750, true);
 
 try {
     db_install();
+    db_migrate();
     file_put_contents($lock, date('c'));
     echo "INSTALL OK\n";
     echo "admin: " . ADMIN_EMAIL . "\n";
