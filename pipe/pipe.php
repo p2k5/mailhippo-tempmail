@@ -1,6 +1,7 @@
 #!/usr/local/bin/php -q
 <?php
-/** Email pipe — wired to "Default Address" (catch-all) of mailhippo.ru in cPanel.
+/**
+ * Email pipe — wired to "Default Address" (catch-all) of mailhippo.ru in cPanel.
  * Reads the raw message on STDIN, parses it, and delivers to the local
  * account whose username matches the recipient local part.
  */
@@ -18,9 +19,9 @@ if ($raw === false || $raw === '') exit(0);
 $toEmail = null;
 if (preg_match('/^Delivered-To:\s*(\S+)/mi', $raw, $m)) $toEmail = strtolower($m[1]);
 if (!$toEmail && preg_match('/^X-Original-To:\s*(\S+)/mi', $raw, $m)) $toEmail = strtolower($m[1]);
-if (!$toEmail && preg_match('/^To:\s*((?:[^\\r\\n]|\\r?\\n\\s)+)/mi', $raw, $m)) {
-    $line = preg_replace('/\\s+/', ' ', $m[1]);
-    if (preg_match('/[\\w.+-]+@[\\w.-]+/u', $line, $mm)) $toEmail = strtolower($mm[0]);
+if (!$toEmail && preg_match('/^To:\s*((?:[^\r\n]|\r?\n\s)+)/mi', $raw, $m)) {
+    $line = preg_replace('/\s+/', ' ', $m[1]);
+    if (preg_match('/[\w.+-]+@[\w.-]+/u', $line, $mm)) $toEmail = strtolower($mm[0]);
 }
 if (!$toEmail || !str_ends_with($toEmail, '@' . MAIL_DOMAIN)) exit(0);
 
@@ -37,7 +38,7 @@ $sep = 4;
 if ($split === false) { $split = strpos($raw, "\n\n"); $sep = 2; }
 $headersRaw = substr($raw, 0, $split);
 $bodyRaw = substr($raw, $split + $sep);
-$headersRaw = preg_replace('/\\r?\\n[ \\t]+/', ' ', $headersRaw);
+$headersRaw = preg_replace('/\r?\n[ \t]+/', ' ', $headersRaw);
 $hdr = [];
 foreach (explode("\n", str_replace("\r\n", "\n", $headersRaw)) as $line) {
     $c = strpos($line, ':');
@@ -54,7 +55,6 @@ function decode_hdr($s) {
     foreach ((array)$s as $p) $out .= $p->text;
     return $out;
 }
-
 $subject = decode_hdr($hdr['subject'] ?? '');
 $from = decode_hdr($hdr['from'] ?? '');
 $toHeader = decode_hdr($hdr['to'] ?? $toEmail);
@@ -82,16 +82,16 @@ if ($boundary) {
         if ($ps === false) { $ps = strpos($part, "\n\n"); $pl = 2; }
         if ($ps === false) continue;
         $ph = substr($part, 0, $ps);
-        $pc = substr($part, $ps + 4);
-        $ph = preg_replace('/\\r?\\n[ \\t]+/', ' ', $ph);
-        $phHdr = [];
+        $pc = substr($part, $ps + $pl);
+        $ph = preg_replace('/\r?\n[ \t]+/', ' ', $ph);
+        $partHdr = [];
         foreach (explode("\n", str_replace("\r\n", "\n", $ph)) as $line) {
             $c = strpos($line, ':');
             if ($c !== false) $partHdr[strtolower(substr($line, 0, $c))] = trim(substr($line, $c + 1));
         }
-        $pct = $phHdr['content-type'] ?? 'text/plain';
-        $penc = $phHdr['content-transfer-encoding'] ?? '';
-        $dispo = $phHdr['content-disposition'] ?? '';
+        $pct = $partHdr['content-type'] ?? 'text/plain';
+        $penc = $partHdr['content-transfer-encoding'] ?? '';
+        $dispo = $partHdr['content-disposition'] ?? '';
         $isAtt = stripos($dispo, 'attachment') !== false || stripos($pct, 'name=') !== false;
         if (!$isAtt && stripos($pct, 'text/plain') === 0 && $textBody === null) {
             $textBody = decode_part($pc, $penc);
@@ -104,7 +104,7 @@ if ($boundary) {
             if (strlen($data) > MAX_UPLOAD_BYTES) continue;
             $dir = STORAGE_DIR . '/att';
             if (!is_dir($dir)) @mkdir($dir, 0750, true);
-            $rel = 'att/' . bin2hex(random_bytes(12)) . '-' . preg_replace('/[^\\w.\\- ]/u', '_', $fname);
+            $rel = 'att/' . bin2hex(random_bytes(12)) . '-' . preg_replace('/[^\w.\- ]/u', '_', $fname);
             file_put_contents(STORAGE_DIR . '/' . $rel, $data);
             $attachments[] = [$fname, $rel, strlen($data)];
         }
