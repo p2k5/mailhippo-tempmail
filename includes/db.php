@@ -46,6 +46,7 @@ function db_install(): void {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_acc_folder (account_id, folder, created_at),
       INDEX idx_dedupe (account_id, folder, dedupe_key),
+      FULLTEXT INDEX idx_fulltext (subject, body_text, body_html),
       FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
@@ -206,4 +207,35 @@ function db_migrate(): void {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     // housekeeping: expire stale QR tokens (kept 24h for audit)
     try { $pdo->exec("DELETE FROM qr_tokens WHERE expires_at < (NOW() - INTERVAL 1 DAY)"); } catch (Throwable $e) {}
+
+    // v6 migration: add FULLTEXT index for fulltext search
+    try { $pdo->exec("ALTER TABLE messages ADD FULLTEXT INDEX idx_fulltext (subject, body_text, body_html)"); }
+    catch (Throwable $e) { /* already exists */ }
+
+    // v7 migration: audit_log table
+    $pdo->exec("
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      account_id INT UNSIGNED NULL,
+      action VARCHAR(50) NOT NULL,
+      details JSON,
+      ip_address VARCHAR(45),
+      user_agent TEXT,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_acc_action (account_id, action),
+      INDEX idx_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+}
+function ft_search(string $query, int $account_id): array {
+    $stmt = db()->prepare("
+        SELECT id, subject, from_addr, to_addr, created_at,
+               MATCH(subject, body_text, body_html) AGAINST(? IN BOOLEAN MODE) as relevance
+        FROM messages
+        WHERE account_id = ?
+          AND MATCH(subject, body_text, body_html) AGAINST(? IN BOOLEAN MODE)
+        ORDER BY relevance DESC
+        LIMIT 50
+    ");
+    $stmt->execute([$query, $account_id, $query]);
+    return $stmt->fetchAll();
 }

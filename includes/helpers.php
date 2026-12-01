@@ -172,3 +172,34 @@ function store_attachment(array $file): array {
     }
     return [$name, $rel, (int)$file['size']];
 }
+
+/* ── Audit log ─────────────────────────────────────────────────────────── */
+function audit_log(?string $action, array $details = [], ?int $accountId = null): void {
+    if ($action === '') return;
+    $stmt = db()->prepare("
+        INSERT INTO audit_log (account_id, action, details, ip_address, user_agent)
+        VALUES (?, ?, ?, ?, ?)");
+    $stmt->execute([
+        $accountId,
+        $action,
+        json_encode($details),
+        $_SERVER['REMOTE_ADDR'] ?? null,
+        $_SERVER['HTTP_USER_AGENT'] ?? null
+    ]);
+}
+
+/* ── Session idle timeout ──────────────────────────────────────────────── */
+function session_idle_timeout(int $minutes = 30): void {
+    if (!isset($_SESSION['last_activity'])) {
+        $_SESSION['last_activity'] = time();
+        return;
+    }
+    $idle = time() - $_SESSION['last_activity'];
+    if ($idle > ($minutes * 60)) {
+        session_destroy();
+        $_SESSION = [];
+        header('Location: /login.html');
+        exit;
+    }
+    $_SESSION['last_activity'] = time();
+}

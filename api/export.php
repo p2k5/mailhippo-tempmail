@@ -11,7 +11,7 @@ $id = (int)($_GET['id'] ?? 0);
 $stmt = db()->prepare("SELECT * FROM messages WHERE id = ? AND account_id = ?");
 $stmt->execute([$id, $u['id']]);
 $m = $stmt->fetch();
-if (!$m) json_error('یافت نشد', 404);
+if (!$m) json_error('не найдено', 404);
 
 $atts = db()->prepare("SELECT * FROM attachments WHERE message_id = ?");
 $atts->execute([$id]);
@@ -20,7 +20,7 @@ $atts = $atts->fetchAll();
 $headers = [
     'From: ' . $m['from_addr'],
     'To: ' . $m['to_addr'],
-    'Subject: ' . mb_encode_mimeheader($m['subject'] ?: '(no subject)', 'UTF-8', 'B', "\r\n"),
+    'Subject: ' . mb_encode_mimeheader($m['subject'] ?: '(без темы)', 'UTF-8', 'B', "\r\n"),
     'Date: ' . date('r', strtotime($m['created_at'])),
     'MIME-Version: 1.0',
     'X-Mailer: TempoMail export',
