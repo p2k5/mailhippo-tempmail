@@ -160,7 +160,7 @@ function store_attachment(array $file): array {
     $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'txt', 'zip', 'rar'];
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     if (!in_array($ext, $allowed_exts)) {
-        throw new RuntimeException('invalid file type');
+        throw new RuntimeException('Файл должен иметь допустимое расширение (jpg, pdf, txt, zip, rar)');
     }
 
     $dir = STORAGE_DIR . '/att';

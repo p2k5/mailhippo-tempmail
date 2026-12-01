@@ -1,9 +1,8 @@
 #!/usr/local/bin/php -q
 <?php
-/**
- * Email pipe — wired to "Default Address" (catch-all) of mailhippo.ru in cPanel.
- * Reads the raw message on STDIN, parses it, and delivers to the local
- * account whose username matches the recipient local part.
+/** Email pipe — wired to "Default Address" (catch-all) of mailhippo.ru in cPanel.
+ * Reads the raw message on STDIN, parses it with the shared parser, and
+ * delivers to the local account whose username matches the recipient local part.
  */
 if (PHP_SAPI !== 'cli') exit(1);
 
@@ -15,130 +14,24 @@ require_once $home . '/includes/mail_parser.php';
 $raw = stream_get_contents(STDIN);
 if ($raw === false || $raw === '') exit(0);
 
-// Find recipient
+// Find recipient from envelope headers (same priority as imap_poll.php)
 $toEmail = null;
-if (preg_match('/^Delivered-To:\s*(\S+)/mi', $raw, $m)) $toEmail = strtolower($m[1]);
-if (!$toEmail && preg_match('/^X-Original-To:\s*(\S+)/mi', $raw, $m)) $toEmail = strtolower($m[1]);
+foreach (['Delivered-To', 'X-Original-To', 'X-Envelope-To', 'Envelope-To'] as $hk) {
+    if (preg_match('/^' . $hk . ':\s*(\S+)/mi', $raw, $m)) {
+        $cand = strtolower(trim($m[1]));
+        if ($cand && $cand !== strtolower(CATCHALL_USER)) { $toEmail = $cand; break; }
+    }
+}
 if (!$toEmail && preg_match('/^To:\s*((?:[^\r\n]|\r?\n\s)+)/mi', $raw, $m)) {
     $line = preg_replace('/\s+/', ' ', $m[1]);
     if (preg_match('/[\w.+-]+@[\w.-]+/u', $line, $mm)) $toEmail = strtolower($mm[0]);
 }
 if (!$toEmail || !str_ends_with($toEmail, '@' . MAIL_DOMAIN)) exit(0);
 
-$username = explode('@', $toEmail)[0];
-$pdo = db();
-$stmt = $pdo->prepare('SELECT id, is_premium, role FROM accounts WHERE email = ? LIMIT 1');
-$stmt->execute([$toEmail]);
-$acc = $stmt->fetch();
-if (!$acc) exit(0);
+// Parse and deliver using the shared engine
+$parsed = mp_parse_mail($raw);
+$r = mp_deliver($parsed, $toEmail, $raw);
 
-// Parse headers/body
-$split = strpos($raw, "\r\n\r\n");
-$sep = 4;
-if ($split === false) { $split = strpos($raw, "\n\n"); $sep = 2; }
-$headersRaw = substr($raw, 0, $split);
-$bodyRaw = substr($raw, $split + $sep);
-$headersRaw = preg_replace('/\r?\n[ \t]+/', ' ', $headersRaw);
-$hdr = [];
-foreach (explode("\n", str_replace("\r\n", "\n", $headersRaw)) as $line) {
-    $c = strpos($line, ':');
-    if ($c !== false) $hdr[strtolower(substr($line, 0, $c))] = trim(substr($line, $c + 1));
-}
-
-$subject = $hdr['subject'] ?? '(no subject)';
-$from = $hdr['from'] ?? 'unknown@unknown';
-$toHeader = $hdr['to'] ?? $toEmail;
-
-function decode_hdr($s) {
-    $s = imap_mime_header_decode($s);
-    $out = '';
-    foreach ((array)$s as $p) $out .= $p->text;
-    return $out;
-}
-$subject = decode_hdr($hdr['subject'] ?? '');
-$from = decode_hdr($hdr['from'] ?? '');
-$toHeader = decode_hdr($hdr['to'] ?? $toEmail);
-
-$ctype = $hdr['content-type'] ?? 'text/plain';
-$boundary = null;
-if (preg_match('/boundary="?([^";]+)"?/i', $ctype, $m)) $boundary = $m[1];
-
-$textBody = null; $htmlBody = null; $attachments = [];
-function decode_part($content, $encoding) {
-    switch (strtolower($encoding ?? '')) {
-        case 'base64': return base64_decode($content);
-        case 'quoted-printable': return quoted_printable_decode($content);
-        default: return $content;
-    }
-}
-
-if ($boundary) {
-    $parts = explode('--' . $boundary, $bodyRaw);
-    array_shift($parts);  // preamble
-    foreach ($parts as $part) {
-        if (trim($part) === '--') break;
-        $ps = strpos($part, "\r\n\r\n");
-        $pl = 4;
-        if ($ps === false) { $ps = strpos($part, "\n\n"); $pl = 2; }
-        if ($ps === false) continue;
-        $ph = substr($part, 0, $ps);
-        $pc = substr($part, $ps + $pl);
-        $ph = preg_replace('/\r?\n[ \t]+/', ' ', $ph);
-        $partHdr = [];
-        foreach (explode("\n", str_replace("\r\n", "\n", $ph)) as $line) {
-            $c = strpos($line, ':');
-            if ($c !== false) $partHdr[strtolower(substr($line, 0, $c))] = trim(substr($line, $c + 1));
-        }
-        $pct = $partHdr['content-type'] ?? 'text/plain';
-        $penc = $partHdr['content-transfer-encoding'] ?? '';
-        $dispo = $partHdr['content-disposition'] ?? '';
-        $isAtt = stripos($dispo, 'attachment') !== false || stripos($pct, 'name=') !== false;
-        if (!$isAtt && stripos($pct, 'text/plain') === 0 && $textBody === null) {
-            $textBody = decode_part($pc, $penc);
-        } elseif (!$isAtt && stripos($pct, 'text/html') === 0 && $htmlBody === null) {
-            $htmlBody = decode_part($pc, $penc);
-        } else {
-            $fname = 'file';
-            if (preg_match('/filename="?([^";]+)"?/i', $dispo . ' ' . $pct, $m)) $fname = decode_hdr($m[1]);
-            $data = decode_part($pc, $penc);
-            if (strlen($data) > MAX_UPLOAD_BYTES) continue;
-            $dir = STORAGE_DIR . '/att';
-            if (!is_dir($dir)) @mkdir($dir, 0750, true);
-            $rel = 'att/' . bin2hex(random_bytes(12)) . '-' . preg_replace('/[^\w.\- ]/u', '_', $fname);
-            file_put_contents(STORAGE_DIR . '/' . $rel, $data);
-            $attachments[] = [$fname, $rel, strlen($data)];
-        }
-    }
-} else {
-    $enc = $hdr['content-transfer-encoding'] ?? '';
-    if (stripos($ctype, 'text/html') === 0) $htmlBody = decode_part($bodyRaw, $enc);
-    else $textBody = decode_part($bodyRaw, $enc);
-}
-if ($textBody === null && $htmlBody === null) $textBody = '';
-$totalSize = strlen($raw);
-
-// Store messages and attachments
-$stmt = $pdo->prepare("INSERT INTO messages (account_id, folder, from_addr, to_addr, subject, body_text, body_html, size_bytes)
-                       VALUES (?, 'inbox', ?, ?, ?, ?, ?, ?)");
-$stmt->execute([$acc['id'], $from, $toHeader, mb_substr($subject, 0, 500), $textBody, $htmlBody, $totalSize]);
-$mid = (int)$pdo->lastInsertId();
-
-foreach ($attachments as $a) {
-    $pdo->prepare("INSERT INTO attachments (message_id, filename, mime, size_bytes, file_path) VALUES (?,?,?,?,?)")
-        ->execute([$mid, $a[0], 'application/octet-stream', $a[2], $a[1]]);
-}
-
-// Enforce inbox limit: delete oldest beyond limit
-$limit = ($acc['role'] === 'admin') ? INBOX_LIMIT_PREMIUM
-       : (($acc['is_premium'] ?? 0) ? INBOX_LIMIT_PREMIUM : INBOX_LIMIT_FREE);
-$stmt = $pdo->prepare("DELETE FROM messages 
-                      WHERE account_id = ? 
-                      AND folder = 'inbox'
-                      AND id NOT IN (
-        (SELECT id FROM (SELECT id FROM messages 
-                        WHERE account_id = ? 
-                        ORDER BY created_at DESC 
-                        LIMIT ?)) t)");
-$stmt->execute([$acc['id'], $acc['id'], $limit]);
-
+// mp_deliver returns: 'ok' | 'unknown' | 'daemon' | 'error:<msg>'
+// All non-'ok' results are silently dropped (unknown recipient, daemon mail)
 exit(0);
