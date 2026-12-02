@@ -139,8 +139,22 @@ function get_setting(string $k, $fallback = null) {
     if ($cache === null) {
         $cache = [];
         try {
+            // Try Redis cache first (Phase 2)
+            if (RedisManager::isAvailable()) {
+                $redisVal = RedisManager::get(RedisManager::key('setting:' . $k));
+                if ($redisVal !== null) {
+                    $cache[$k] = $redisVal;
+                    return $cache[$k] ?? $fallback;
+                }
+            }
             foreach (db()->query("SELECT k, v FROM settings") as $r) $cache[$r['k']] = $r['v'];
         } catch (Throwable $e) { /* settings table missing → use fallbacks */ }
+        // Seed Redis from DB on first load
+        if (RedisManager::isAvailable() && !empty($cache)) {
+            foreach ($cache as $kk => $vv) {
+                RedisManager::set(RedisManager::key('setting:' . $kk), $vv, 0);
+            }
+        }
     }
     return isset($cache[$k]) ? $cache[$k] : $fallback;
 }
