@@ -10,6 +10,7 @@
  */
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/helpers.php';
 
 /* ── RFC 2047 encoded-word decoder with imap fallback ── */
 function mp_decode_header(string $s): string {
@@ -276,6 +277,13 @@ function mp_deliver(array $parsed, string $toEmail, string $rawForSize = ''): st
                    (SELECT id FROM (SELECT id FROM messages WHERE account_id = ? AND folder='inbox'
                     ORDER BY created_at DESC, id DESC LIMIT " . (int)$limit . ") t)")
         ->execute([$acc['id'], $acc['id']]);
+
+    // Phase 2: real-time notification via Redis pub/sub -> WebSocket
+    ws_publish($acc['id'], 'new_mail', [
+        'from' => $parsed['from'] ?? '',
+        'subject' => $parsed['subject'] ?: '(no subject)',
+        'msg_id' => $msgId,
+    ]);
 
     return 'ok';
 }

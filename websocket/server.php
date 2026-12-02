@@ -100,7 +100,7 @@ function resolve_user_from_session(string $sessionId): ?int {
     return null;
 }
 
-// ---------- Broadcast new mail ----------
+// ---------- Broadcast new mail via Redis pub/sub ----------
 function broadcast_new_mail(int $accountId, string $from, string $subject, string $msgId): void {
     $payload = [
         'type' => 'new_mail',
@@ -110,7 +110,9 @@ function broadcast_new_mail(int $accountId, string $from, string $subject, strin
         'msg_id' => $msgId,
         'timestamp' => time()
     ];
-    ws_broadcast_to_user($accountId, $payload);
+    // Phase 2: publish via Redis pub/sub, WebSocket layer subscribes to channel
+    $channel = RedisManager::key("ws:$accountId");
+    RedisManager::publish($channel, json_encode($payload, JSON_UNESCAPED_UNICODE));
 }
 
 // ---------- Heartbeat handler ----------
@@ -135,9 +137,52 @@ function ws_heartbeat_check(): void {
 // ---------- Main server entry ----------
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/helpers.php';
+require_once __DIR__ . '/../includes/redis.php';
 
 // Initialize connection storage
 $userConnections = [];
+
+// Phase 2: Redis pub/sub listener — receives new_mail from any process (PHP-FPM, cron, pipe.php)
+// and forwards to connected WebSocket clients.
+function start_redis_pubsub_listener(): void {
+    if (!RedisManager::isAvailable()) return;
+    $redis = RedisManager::client();
+    if (!$redis instanceof Redis) return;
+
+    // Subscribe to all ws:* channels
+    $redis->subscribe(['ws:*'], function($redis, $channel, $message) use (&$userConnections) {
+        $data = json_decode($message, true);
+        if (!is_array($data) || !isset($data['type'])) return;
+        if ($data['type'] !== 'new_mail') return;
+        $userId = (int)($data['account_id'] ?? 0);
+        if ($userId <= 0) return;
+        // Deliver to the connected client if subscribed
+        if (isset($userConnections[$userId]) && $userConnections[$userId]->ws) {
+            try {
+                $userConnections[$userId]->ws->send(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            } catch (Throwable $e) {
+                error_log("WS deliver failed for user $userId: " . $e->getMessage());
+                unset($userConnections[$userId]);
+            }
+        }
+    });
+}
+
+// Run pub/sub listener in background (non-blocking) if possible
+if (RedisManager::isAvailable() && PHP_SAPI !== 'cli') {
+    // Start listener as background process when running under web server
+    $pid = pcntl_fork();
+    if ($pid === -1) {
+        // Cannot fork — proceed without pub/sub listener; WS client polls fallback
+    } elseif ($pid === 0) {
+        // Child: run pub/sub listener loop
+        start_redis_pubsub_listener();
+        exit(0);
+    } else {
+        // Parent: continue as normal HTTP handler
+    }
+}
 
 // Create WebSocket server using PHP built-in server or standalone
 // This script expects to run under php -S or as a standalone process
