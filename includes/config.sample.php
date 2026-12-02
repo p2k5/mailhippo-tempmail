@@ -60,3 +60,12 @@ define('STORAGE_DIR', __DIR__ . '/../storage');
 // The domain's Default Address must forward to this mailbox.
 define('CATCHALL_USER', 'tempmail@mailhippo.ru');
 define('CATCHALL_PASS', 'change-me-mailbox-password');
+
+// ── Redis (Phase 2: caching, queues, sessions) ───────────
+define('REDIS_HOST', '127.0.0.1');
+define('REDIS_PORT', 6379);
+define('REDIS_PASSWORD', '');           // empty = no auth
+define('REDIS_DB', 0);                  // database number
+define('APP_KEY_PREFIX', 'tempmail');   // key namespace
+define('USE_REDIS_SESSIONS', false);    // set true after Redis confirmed working
+define('USE_REDIS_QUEUES', false);      // set true to enable async mail queue

@@ -203,3 +203,118 @@ function session_idle_timeout(int $minutes = 30): void {
     }
     $_SESSION['last_activity'] = time();
 }
+
+/* ── Redis helpers (Phase 2: caching, queues, sessions) ─────────────────── */
+require_once __DIR__ . '/redis.php';
+
+/**
+ * Get cached value with optional fallback callback.
+ * $ttl = 0 means no expiration (until manual invalidation).
+ */
+function cache_get(string $key, callable $fallback = null, int $ttl = 300) {
+    $redisKey = RedisManager::key('cache:' . $key);
+    $val = RedisManager::get($redisKey);
+    if ($val !== null) return $val;
+    
+    if ($fallback) {
+        $val = $fallback();
+        if ($val !== null && $val !== false) {
+            cache_set($key, $val, $ttl);
+        }
+        return $val;
+    }
+    return null;
+}
+
+function cache_set(string $key, $value, int $ttl = 300): bool {
+    $redisKey = RedisManager::key('cache:' . $key);
+    $serialized = is_string($value) ? $value : json_encode($value, JSON_UNESCAPED_UNICODE);
+    return RedisManager::set($redisKey, $serialized, $ttl);
+}
+
+function cache_del(string $key): bool {
+    return RedisManager::delete(RedisManager::key('cache:' . $key));
+}
+
+/**
+ * Redis-backed rate limiting (sliding window using sorted sets).
+ * Returns ['locked' => bool, 'remaining' => int, 'retry_after' => int].
+ */
+function rate_limit(string $action, int $max, int $window = 900): array {
+    if (!RedisManager::isAvailable()) {
+        // Fallback to file-based (existing logic in auth.php)
+        return ['locked' => false, 'remaining' => $max, 'retry_after' => 0];
+    }
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    $key = RedisManager::key("ratelimit:$action:$ip");
+    return RedisManager::rateLimitCheck($key, $max, $window);
+}
+
+function rate_limit_reset(string $action): void {
+    if (!RedisManager::isAvailable()) return;
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    $key = RedisManager::key("ratelimit:$action:$ip");
+    RedisManager::rateLimitReset($key);
+}
+
+/**
+ * Queue a mail for async delivery (Phase 2).
+ * Returns queue position or false if queueing failed.
+ */
+function queue_mail(array $mail, array $attachments = []): int|false {
+    if (!RedisManager::isAvailable() || !(USE_REDIS_QUEUES ?? false)) return false;
+    
+    $job = [
+        'mail' => $mail,
+        'attachments' => $attachments,
+        'queued_at' => time(),
+        'retries' => 0,
+    ];
+    $queueKey = RedisManager::key('queue:mail');
+    $json = json_encode($job, JSON_UNESCAPED_UNICODE);
+    return RedisManager::lPush($queueKey, $json);
+}
+
+/**
+ * Worker: process one mail from queue.
+ * Returns true if processed, false if queue empty or error.
+ */
+function process_mail_queue(): bool {
+    if (!RedisManager::isAvailable() || !(USE_REDIS_QUEUES ?? false)) return false;
+    
+    $queueKey = RedisManager::key('queue:mail');
+    $json = RedisManager::rPop($queueKey);
+    if (!$json) return false;
+    
+    $job = json_decode($json, true);
+    if (!$job) return false;
+    
+    require_once __DIR__ . '/mailer.php';
+    $res = send_mail($job['mail'], $job['attachments']);
+    
+    if (!$res['ok'] && ($job['retries'] ?? 0) < 3) {
+        // Re-queue with incremented retry count
+        $job['retries'] = ($job['retries'] ?? 0) + 1;
+        RedisManager::lPush($queueKey, json_encode($job, JSON_UNESCAPED_UNICODE));
+    }
+    
+    return true;
+}
+
+/**
+ * Get queue length.
+ */
+function mail_queue_len(): int {
+    if (!RedisManager::isAvailable()) return 0;
+    return RedisManager::lLen(RedisManager::key('queue:mail'));
+}
+
+/**
+ * Publish real-time event to WebSocket subscribers via Redis Pub/Sub.
+ */
+function ws_publish(int $accountId, string $type, array $payload): void {
+    if (!RedisManager::isAvailable()) return;
+    $channel = RedisManager::key("ws:$accountId");
+    $message = json_encode(['type' => $type, 'data' => $payload, 'ts' => time()], JSON_UNESCAPED_UNICODE);
+    RedisManager::publish($channel, $message);
+}
