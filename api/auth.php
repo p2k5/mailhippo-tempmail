@@ -26,7 +26,7 @@ function rl_try(string $k, int $max = 10): void {
     if (!is_file($f)) return;
     $data = json_decode((string)file_get_contents($f), true) ?: [];
     if ((int)($data['n'] ?? 0) > $max && time() - (int)($data['t'] ?? 0) <= 900) {
-        json_error('تلاش‌های ناموفق زیاد — ۱۵ دقیقه صبر کنید', 429);
+        json_error('Слишком много неудачных попыток — подождите 15 минут', 429);
     }
 }
 
@@ -35,20 +35,20 @@ $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
 if ($action === 'register') {
     $username = strtolower(trim($in['username'] ?? ''));
     $password = $in['password'] ?? '';
-    if (!valid_username($username)) json_error('نام کاربری باید ۳ تا ۳۲ کاراکتر انگلیسی و شامل حروف/عدد/. _ - باشد');
-    if (strlen($password) < 8) json_error('رمز عبور باید حداقل ۸ کاراکتر باشد');
-    if (!preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password))
-        json_error('رمز عبور باید شامل حرف و عدد باشد');
+    if (!valid_username($username)) json_error('Имя пользователя должно быть от 3 до 32 символов, только латиница, цифры, . _ -');
+    if (strlen($password) < 8) json_error('Пароль должен быть не менее 8 символов');
+    if (!preg_match('/[A-Za-z]/', $password) || !preg_match('/\\d/', $password))
+        json_error('Пароль должен содержать букву и цифру');
 
     // rate-limit registrations per IP (20/hour)
     $rg = rl_fail('reg:' . $ip, 20, 3600);
-    if ($rg['locked']) json_error('ثبت‌نام‌های زیاد از این IP — کمی بعد تلاش کنید', 429);
+    if ($rg['locked']) json_error('Слишком много регистраций с этого IP — попробуйте позже', 429);
 
     $email = $username . '@' . MAIL_DOMAIN;
     $pdo = db();
     $stmt = $pdo->prepare("SELECT id FROM accounts WHERE email = ? OR username = ?");
     $stmt->execute([$email, $username]);
-    if ($stmt->fetch()) json_error('این نام کاربری قبلاً ثبت شده است');
+    if ($stmt->fetch()) json_error('Это имя пользователя уже зарегистрировано');
 
     $pdo->prepare("INSERT INTO accounts (username, email, password_hash, role, is_premium)
                    VALUES (?,?,?, 'user', 0)")
@@ -59,14 +59,14 @@ if ($action === 'register') {
     session_boot();
     session_regenerate_id(true);
     $_SESSION['account_id'] = $id;
-    $_SESSION['lang'] = $in['lang'] ?? 'en';
+    $_SESSION['lang'] = $in['lang'] ?? 'ru';
     json_out(['ok' => true, 'email' => $email]);
 }
 
 if ($action === 'login') {
     $email = strtolower(trim($in['email'] ?? ''));
     $password = $in['password'] ?? '';
-    if (!valid_email($email)) json_error('ایمیل نامعتبر است');
+    if (!valid_email($email)) json_error('Некорректный email');
 
     // check lock BEFORE verifying (cheap) — per email AND per IP
     rl_try('login:' . $email);
@@ -79,7 +79,7 @@ if ($action === 'login') {
         $a = rl_fail('login:' . $email);
         $b = rl_fail('login:ip:' . $ip);
         $left = min($a['left'], $b['left']);
-        json_error('ایمیل یا رمز عبور اشتباه است' . ($left <= 3 ? " — $left تلاش باقی مانده" : ''), 401);
+        json_error('Неверный email или пароль' . ($left <= 3 ? " — осталось попыток: $left" : ''), 401);
     }
     rl_ok('login:' . $email); rl_ok('login:ip:' . $ip);
 
@@ -95,14 +95,14 @@ if ($action === 'login') {
    Tokens are single-use, 10-minute TTL, bound to the account. */
 if ($action === 'qr_login') {
     $token = trim($in['token'] ?? '');
-    if (!preg_match('/^[a-f0-9]{64}$/', $token)) json_error('توکن نامعتبر است', 422);
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) json_error('Неверный токен', 422);
     $pdo = db();
     $stmt = $pdo->prepare("SELECT qt.*, a.email, a.role, a.is_premium, a.premium_until
                            FROM qr_tokens qt JOIN accounts a ON a.id = qt.account_id
                            WHERE qt.token = ? AND qt.used = 0 AND qt.expires_at > NOW() LIMIT 1");
     $stmt->execute([$token]);
     $row = $stmt->fetch();
-    if (!$row) json_error('این QR منقضی شده یا استفاده شده — از دسکتاپ QR جدید بگیر', 401);
+    if (!$row) json_error('QR-код истёк или использован — получите новый на десктопе', 401);
     $pdo->prepare("UPDATE qr_tokens SET used = 1 WHERE token = ?")->execute([$token]);
 
     session_boot();
