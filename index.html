@@ -1327,6 +1327,8 @@ function enterApp(me){
   if (me.role === 'admin') $('adminLink').style.display = '';
   updateQuota(me);
   loadFolder('inbox');
+  // Phase 2: connect WebSocket real-time (after login)
+  setTimeout(wsConnect, 500);
 }
 function updateQuota(me){
   const q = me.quota;
@@ -1479,6 +1481,37 @@ function ping(){
     o.connect(g).connect(ctx.destination);
     o.start(); o.stop(ctx.currentTime + .55);
   } catch(e){}
+}
+
+/* ─────────── WebSocket real-time (Phase 2) ─────────── */
+let WS = null;
+let WS_RECONNECT_TIMER = null;
+function wsConnect(){
+  if (!ME) return;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = location.hostname;
+  const wsUrl = proto + '//' + host + ':8080/ws?session=' + encodeURIComponent(getCookie('TMSESS') || '');
+  WS = new WebSocket(wsUrl);
+  WS.onopen = () => { console.log('WS connected'); };
+  WS.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'new_mail' && ME) {
+        loadFolder('inbox', true);
+        ping();
+      }
+    } catch(e) {}
+  };
+  WS.onclose = () => {
+    console.log('WS disconnected');
+    clearTimeout(WS_RECONNECT_TIMER);
+    WS_RECONNECT_TIMER = setTimeout(wsConnect, 3000);
+  };
+  WS.onerror = (e) => { console.error('WS error:', e); };
+}
+function getCookie(name){
+  const m = document.cookie.match('(^|;)\\s*' + name + '=([^;]+)');
+  return m ? m[2] : null;
 }
 
 /* ─────────── auto refresh ─────────── */
