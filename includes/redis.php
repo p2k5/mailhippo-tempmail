@@ -9,7 +9,7 @@ class RedisManager {
     private static ?Redis $instance = null;
     private static ?\Predis\Client $predis = null;
     private static bool $usePredis = false;
-    private static bool $available = null;
+    private static ?bool $available = null;
 
     public static function init(): void {
         if (self::$available !== null) return;
