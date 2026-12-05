@@ -2,14 +2,13 @@
 /**
  * WebSocket server for TempoMail real-time notifications.
  * Uses Ratchet-inspired API but pure PHP (no external deps for basic operation).
- * 
+ *
  * Run: php websocket/server.php
- * 
- * Connect via: ws://your-domain.com/ws?session=PHPSESSID
- * 
+ * Connect via: ws://your-domain.com:8080/ws?session=PHPSESSID
+ *
  * Features:
  * - Session binding via PHPSESSID cookie
- * - Broadcast new mail to subscribed users
+ * - Redis pub/sub listener for new_mail events
  * - Heartbeat keepalive
  */
 
@@ -46,18 +45,17 @@ class MailConnection {
     }
 
     public function onOpen($request) {
-        // Extract session from cookie
         $sessionId = null;
         if (isset($request->cookies['PHPSESSID'])) {
             $sessionId = $request->cookies['PHPSESSID'];
         }
-        // Resolve user ID from session
         if ($sessionId) {
-            // In real deployment, look up user_id from session store
             $this->userId = resolve_user_from_session($sessionId);
         }
         global $userConnections;
-        $userConnections[$this->userId ?? 'anonymous'] = $this;
+        $key = $this->userId;
+        if ($key === null) $key = 'anonymous';
+        $userConnections[$key] = $this;
     }
 
     public function onMessage($data) {
@@ -69,10 +67,11 @@ class MailConnection {
                         $this->lastHeartbeat = time() * 1000;
                         break;
                     case 'subscribe':
-                        // User subscribes to mail notifications (no-op, already connected)
                         break;
                     case 'unsubscribe':
-                        unset($userConnections[$this->userId ?? 'anonymous'] ?? []);
+                        $key = $this->userId;
+                        if ($key === null) $key = 'anonymous';
+                        unset($userConnections[$key]);
                         break;
                 }
             }
@@ -81,19 +80,28 @@ class MailConnection {
 
     public function onClose() {
         global $userConnections;
-        unset($userConnections[$this->userId ?? 'anonymous'] ?? []);
+        $key = $this->userId;
+        if ($key === null) $key = 'anonymous';
+        unset($userConnections[$key]);
     }
 
     public function onError($exception) {
         error_log("WS Error: " . $exception->getMessage());
     }
+
+    public function isOpen(): bool {
+        return isset($this->ws) && is_object($this->ws) && method_exists($this->ws, 'send');
+    }
+
+    public function send(string $data): void {
+        if ($this->isOpen()) {
+            $this->ws->send($data);
+        }
+    }
 }
 
 // ---------- Resolve user from session ----------
 function resolve_user_from_session(string $sessionId): ?int {
-    // TODO: Look up user_id from $_SESSION or Redis using session_id
-    // For now return null — connections without valid session won't be auto-subscribed
-    global $_SESSION;
     if (isset($_SESSION['account_id'])) {
         return (int)$_SESSION['account_id'];
     }
@@ -110,7 +118,6 @@ function broadcast_new_mail(int $accountId, string $from, string $subject, strin
         'msg_id' => $msgId,
         'timestamp' => time()
     ];
-    // Phase 2: publish via Redis pub/sub, WebSocket layer subscribes to channel
     $channel = RedisManager::key("ws:$accountId");
     RedisManager::publish($channel, json_encode($payload, JSON_UNESCAPED_UNICODE));
 }
@@ -122,10 +129,6 @@ function ws_heartbeat_check(): void {
     $toRemove = [];
     foreach ($userConnections as $userId => $conn) {
         if ($now - $conn->lastHeartbeat > WS_HEARTBEAT_TIMEOUT) {
-            // Connection timed out — close gracefully
-            if ($conn->ws instanceof \Server) {
-                $conn->ws->close($userId);
-            }
             $toRemove[] = $userId;
         }
     }
@@ -135,6 +138,7 @@ function ws_heartbeat_check(): void {
 }
 
 // ---------- Main server entry ----------
+
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/helpers.php';
@@ -143,24 +147,22 @@ require_once __DIR__ . '/../includes/redis.php';
 // Initialize connection storage
 $userConnections = [];
 
-// Phase 2: Redis pub/sub listener — receives new_mail from any process (PHP-FPM, cron, pipe.php)
-// and forwards to connected WebSocket clients.
+// Phase 2: Redis pub/sub listener
 function start_redis_pubsub_listener(): void {
     if (!RedisManager::isAvailable()) return;
     $redis = RedisManager::client();
     if (!$redis instanceof Redis) return;
 
-    // Subscribe to all ws:* channels
     $redis->subscribe(['ws:*'], function($redis, $channel, $message) use (&$userConnections) {
         $data = json_decode($message, true);
         if (!is_array($data) || !isset($data['type'])) return;
         if ($data['type'] !== 'new_mail') return;
-        $userId = (int)($data['account_id'] ?? 0);
+        $userId = 0;
+        if (isset($data['account_id'])) $userId = (int)$data['account_id'];
         if ($userId <= 0) return;
-        // Deliver to the connected client if subscribed
         if (isset($userConnections[$userId]) && $userConnections[$userId]->ws) {
             try {
-                $userConnections[$userId]->ws->send(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                $userConnections[$userId]->send(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             } catch (Throwable $e) {
                 error_log("WS deliver failed for user $userId: " . $e->getMessage());
                 unset($userConnections[$userId]);
@@ -169,45 +171,27 @@ function start_redis_pubsub_listener(): void {
     });
 }
 
-// Run pub/sub listener in background (non-blocking) if possible
-if (RedisManager::isAvailable() && PHP_SAPI !== 'cli') {
-    // Start listener as background process when running under web server
-    $pid = pcntl_fork();
-    if ($pid === -1) {
-        // Cannot fork — proceed without pub/sub listener; WS client polls fallback
-    } elseif ($pid === 0) {
-        // Child: run pub/sub listener loop
-        start_redis_pubsub_listener();
-        exit(0);
-    } else {
-        // Parent: continue as normal HTTP handler
-    }
-}
-
 // Create WebSocket server using PHP built-in server or standalone
-// This script expects to run under php -S or as a standalone process
-
-// Handle HTTP upgrade (simple check)
-$requestUri = $_SERVER['REQUEST_URI'] ?? '/';
-$requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$requestUri = '/';
+if (isset($_SERVER['REQUEST_URI'])) $requestUri = $_SERVER['REQUEST_URI'];
+$requestMethod = 'GET';
+if (isset($_SERVER['REQUEST_METHOD'])) $requestMethod = $_SERVER['REQUEST_METHOD'];
 
 if ($requestMethod === 'GET' && strpos($requestUri, '/ws') === 0) {
-    // Upgrade request — handle via onOpen/etc
-    // For production, use Ratchet or Swoole; this is a minimal handler
     $connection = new MailConnection(null);
+    $cookies = array();
+    if (isset($_COOKIE)) $cookies = $_COOKIE;
     $connection->onOpen((object)[
-        'cookies' => $_COOKIE ?? [],
+        'cookies' => $cookies,
         'method' => $requestMethod,
         'uri' => $requestUri
     ]);
     
-    // Keep connection alive — minimal implementation
     header('Content-Type: text/plain');
     echo "WS endpoint. Use Ratchet/Swoole for full functionality.";
     exit(0);
 }
 
-// If we get here, serve a basic HTML page or 404
 header('Content-Type: text/html');
 ?>
 <!DOCTYPE html>
@@ -247,8 +231,7 @@ header('Content-Type: text/html');
         let userId = null;
         
         function connect() {
-            // Try to connect with session cookie
-            const url = 'ws://' + window.location.host + '/ws?' + new URLSearchParams({
+            const url = 'ws://' + window.location.host + ':8080/ws?' + new URLSearchParams({
                 session: phpSessid !== 'none' ? phpSessid : ''
             });
             
@@ -257,7 +240,6 @@ header('Content-Type: text/html');
             ws.onopen = () => {
                 wsStatus.textContent = 'Connected';
                 wsStatus.style.background = '#d5f5e3';
-                // Send initial subscription
                 if (ws.readyState === ws.OPEN) {
                     ws.send(JSON.stringify({type: 'subscribe'}));
                 }
@@ -282,7 +264,9 @@ header('Content-Type: text/html');
         function appendMsg(data) {
             const div = document.createElement('div');
             div.className = 'msg';
-            div.textContent = `[${new Date().toLocaleTimeString()}] ${data.from || '?'} — ${data.subject || '(без темы)'}`;
+            const from = data.from ? data.from : '?';
+            const subject = data.subject ? data.subject : '(без темы)';
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${from} — ${subject}`;
             msgs.appendChild(div);
             msgs.scrollTop = msgs.scrollHeight;
         }
@@ -294,7 +278,6 @@ header('Content-Type: text/html');
             }
         }
         
-        // Reconnect on visibility change
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) connect();
         });
