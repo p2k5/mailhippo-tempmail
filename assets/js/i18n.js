@@ -144,7 +144,7 @@ en: {
   g14_p: 'The first pulls mail over IMAP every minute, the second sends scheduled mail, the third wipes everything every 6 hours, and the last purges inactive accounts at night.',
   g15_t: 'Done! 🎉',
   g15_p: 'Sign in with the seed admin, change its password in the admin panel, tune the quotas to taste and enjoy. Stuck? Open a GitHub Issue or message support on Telegram.',
-},,
+},
 ru: {
   dir: 'ltr', name: 'Русский',
   title: 'TempoMail — одноразовая почта, сделанная как надо',
