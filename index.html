@@ -1015,14 +1015,14 @@ function toast(msg, bad) {
 }
 async function api(url, opts) {
   const r = await fetch(url, Object.assign({credentials:'same-origin'}, opts));
-  const j = await r.json().catch(() => ({ok:false, error:'پاسخ نامعتبر از سرور'}));
-  if (!r.ok && !j.error) j.error = 'خطا ' + r.status;
+  const j = await r.json().catch(() => ({ok:false, error:'Неверный ответ сервера'}));
+  if (!r.ok && !j.error) j.error = 'Ошибка ' + r.status;
   return j;
 }
 const faNum = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 function fmtSize(b){ if(b>1048576) return (b/1048576).toFixed(1)+' MB'; if(b>1024) return Math.round(b/1024)+' KB'; return b+' B'; }
 function fmtDate(s){ const d=new Date(s.replace(' ','T'));
-  const loc = LANG==='fa'?'fa-IR':LANG==='ru'?'ru-RU':'en-GB';
+  const loc = LANG==='ru'? 'ru-RU' : 'en-GB';
   const num = LANG==='fa'?faNum:(n=>String(n));
   return num(d.toLocaleDateString(loc))+' '+num(d.toLocaleTimeString(loc,{hour:'2-digit',minute:'2-digit'})); }
 function esc(s){ return (s??'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -1252,7 +1252,7 @@ async function doAuth(){
   }
   const j = await api('/api/auth.php', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
   btn.disabled = false;
-  if (!j.ok) { $('authErr').textContent = j.error || 'خطا'; return; }
+  if (!j.ok) { $('authErr').textContent = j.error || 'Ошибка'; return; }
   $('authModal').classList.remove('open');
   location.reload();
 }
@@ -1383,7 +1383,7 @@ function renderList(msgs){
   if (MAIL_TAB === 'sched') return;
   if (!rows.length) {
     const ic = FILTER==='fav'?'⭐':FILTER==='unread'?'🔵':FILTER==='att'?'📎':(MAIL_TAB==='inbox'?'📥':'📤');
-    const msg = FILTER!=='all' ? (LANG==='fa'?'هیچ ایمیلی با این فیلتر نیست':LANG==='ru'?'Нет писем по этому фильтру':'No mail matches this filter') :
+    const msg = FILTER!=='all' ? (LANG==='ru'? 'Нет писем по этому фильтру' : 'No mail matches this filter') :
       (MAIL_TAB==='inbox' ? t('empty_inbox') : t('empty_sent'));
     list.innerHTML = `<div class="empty"><span class="big">${ic}</span>${msg}</div>`;
     return;
@@ -1392,7 +1392,7 @@ function renderList(msgs){
   list.innerHTML = rows.map(m => {
     const who = f === 'inbox' ? m.from_addr : m.to_addr;
     const un = f === 'inbox' && !+m.is_read;
-    const noSubj2 = LANG==='fa'?'(بدون موضوع)':LANG==='ru'?'(без темы)':'(no subject)';
+    const noSubj2 = LANG==='ru'?'(без темы)':'(no subject)';
     return `<div class="msgrow ${SEL_ID===m.id?'sel':''}" onclick="openMsg(${m.id},'${f}')">
       <div class="from">
         <span class="who-l">
@@ -1451,7 +1451,7 @@ async function maybeShowOtp(msgs){
 function copyOtp(){
   navigator.clipboard.writeText($('otpCode').textContent)
     .then(() => toast(t('t_otp_copied')))
-    .catch(() => toast(LANG==='fa'?'کپی نشد':LANG==='ru'?'Не удалось скопировать':'Copy failed', 1));
+    .catch(() => toast(LANG==='ru'?'Не удалось скопировать':'Copy failed', 1));
 }
 function hideOtp(){
   const m = (CACHE.list || []).find(x => LAST_OTP_KEY && LAST_OTP_KEY.startsWith(x.id+':'));
@@ -1522,8 +1522,8 @@ function toggleAutoRefresh(){
   clearInterval(AR_TIMER);
   if (AR_ON) {
     AR_TIMER = setInterval(() => { if (ME && MAIL_TAB === 'inbox') loadFolder('inbox', true); }, 10000);
-    toast(LANG==='fa'?'هر ۱۰ ثانیه صندوق چک می‌شه':LANG==='ru'?'Ящик проверяется каждые 10 секунд':'Inbox polled every 10 seconds');
-  } else toast(LANG==='fa'?'بروزرسانی خودکار خاموش شد':LANG==='ru'?'Автообновление выключено':'Auto-refresh off');
+    toast(LANG==='ru'?'Ящик проверяется каждые 10 секунд':'Inbox polled every 10 seconds');
+  } else toast(LANG==='ru'?'Автообновление выключено':'Auto-refresh off');
 }
 /* background refresh: keep counters warm even without the toggle */
 setInterval(() => { if (ME && MAIL_TAB === 'inbox' && !AR_ON) loadFolder('inbox', true); }, 45000);
@@ -1544,7 +1544,7 @@ setInterval(tickCycle, 1000); tickCycle();
 
 /* ─────────── QR ─────────── */
 async function showQR(){
-  if (!ME) return toast(LANG==='fa'?'اول وارد شو':LANG==='ru'?'Сначала войдите':'Sign in first', 1);
+  if (!ME) return toast(LANG==='ru'?'Сначала войдите':'Sign in first', 1);
   const addr = ME.email;
   $('qrAddr').textContent = addr;
   $('qrModal').classList.add('open');
@@ -1565,12 +1565,12 @@ async function showQR(){
     ctx.fillStyle = '#070808';
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
       if (qr.isDark(r, c)) ctx.fillRect((c + 2) * cell, (r + 2) * cell, cell, cell);
-  } catch(e) { toast(LANG==='fa'?'ساخت QR ناموفق بود':LANG==='ru'?'Не удалось создать QR':'QR build failed', 1); }
+  } catch(e) { toast(LANG==='ru'?'Не удалось создать QR':'QR build failed', 1);; }
 }
 
 /* ─────────── EML export ─────────── */
 function exportEMLFor(id){
-  if (!id) return toast('اول یه ایمیل باز کن', 1);
+  if (!id) return toast('Сначала откройте письмо', 1);
   window.open('/api/export.php?id=' + id, '_blank');
 }
 
@@ -1578,9 +1578,9 @@ function exportEMLFor(id){
 const ADJ = ['swift','neo','dark','cyber','lunar','solar','rapid','silent','atomic','quantum','shadow','prime'];
 const NOUN = ['fox','wolf','wave','node','byte','pixel','raven','tiger','falcon','spark','storm','comet'];
 function randFrom(a){ return a[Math.floor(Math.random()*a.length)]; }
-const FIRST = ['آرش','سارا','کیان','نگار','امیر','مینا','بردیا','رها','هومن','الناز'];
-const LAST  = ['احمدی','رضایی','کریمی','موسوی','جلالی','تهرانی','صادقی','نوری'];
-const STREETS = ['خیابان آزادی','بلوار فردوسی','خیابان ولیعصر','بلوار کارگر','خیابان انقلاب','بلوار امیرکبیر'];
+const FIRST = ['Алексей','Мария','Дмитрий','Елена','Иван','Анна','Сергей','Ольга','Андрей','Екатерина'];
+const LAST  = ['Иванов','Петров','Сидоров','Кузнецов','Смирнов','Попов','Волков','Соколов'];
+const STREETS = ['ул. Ленина','пр-т Мира','ул. Пушкина','ул. Гagarina','ул. Кирова','ул. Садовая'];
 function genPassGen(){
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
   let p = '';
@@ -1595,15 +1595,15 @@ function randomIdentity(){
     email: ME ? ME.email : '',
     phone: '0912' + String(Math.floor(Math.random()*9000000+1000000)),
     address: randFrom(STREETS) + '، پلاک ' + Math.floor(Math.random()*120+1) + '، واحد ' + Math.floor(Math.random()*9+1),
-    city: 'تهران',
+    city: 'Москва',
     zip: String(Math.floor(Math.random()*9000000000+1000000000)),
-    company: 'شرکت ' + last + ' ' + randFrom(['دیجیتال','نوین','آریا','پارس']),
+    company: 'ООО ' + last + ' ' + randFrom(['Цифра','Нова','Ария','Парс']),
     user: 'user' + Math.random().toString(36).slice(2,8),
     pass: genPassGen(),
   };
   const txt = `نام: ${ident.name}\nایمیل: ${ident.email}\nموبایل: ${ident.phone}\nآدرس: ${ident.address}\nشهر: ${ident.city}\nکدپستی: ${ident.zip}\nشرکت: ${ident.company}\nنام کاربری: ${ident.user}\nرمز پیشنهادی: ${ident.pass}`;
-  if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('هویت کامل کپی شد ✓ (برای چسباندن Ctrl+V)')).catch(()=>{});
-  else toast('مرورگرت کلیپ‌بورد ندارد', 1);
+  if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('Личность скопирована ✓ (для вставки Ctrl+V)')).catch(()=>{});
+  else toast('Браузер не поддерживает буфер обмена', 1);
 }
 /* ─────────── message reading ─────────── */
 async function openMsg(id, folder){
@@ -1614,7 +1614,7 @@ async function openMsg(id, folder){
   const m = j.message;
   const atts = (j.attachments||[]).map(a =>
     `<a class="att" href="/api/download.php?mid=${id}&att=${a.id}">📎 ${esc(a.filename)} <span class="mono">${fmtSize(+a.size_bytes)}</span></a>`).join('');
-  const noSubj = LANG==='fa'?'(بدون موضوع)':LANG==='ru'?'(без темы)':'(no subject)';
+  const noSubj = LANG==='ru'?'(без темы)':'(no subject)';
   $('readPane').innerHTML = `
     <div class="hd">
       <h3>${esc(m.subject || noSubj)}</h3>
@@ -1671,7 +1671,7 @@ async function loadSched(){
   $('cntSched').textContent = SCHED.length ? faNum(SCHED.length) : '';
   const list = $('msgList');
   if (!SCHED.length) {
-    list.innerHTML = '<div class="empty"><span class="big">⏰</span>' + (LANG==='fa'?'هیچ ایمیل زمان‌بندی‌شده‌ای نداری.<br>تو فرم «ایمیل جدید» گزینه‌ی زمان‌بندی رو روشن کن.':LANG==='ru'?'Нет отложенных писем.<br>Включите «Отложенная отправка» в форме нового письма.':'No scheduled emails yet.<br>Flip on “Scheduled sending” in the compose form.') + '</div>';
+    list.innerHTML = '<div class="empty"><span class="big">⏰</span>' + (LANG==='ru'? 'Нет отложенных писем.<br>Включите «Отложенная отправка» в форме нового письма.' : 'No scheduled emails yet.<br>Flip on “Scheduled sending” in the compose form.') + '</div>';
     return;
   }
   list.innerHTML = `<div style="display:grid;gap:10px">` + SCHED.map(m => `
@@ -1701,19 +1701,19 @@ function startCountdown(){
   schedTick = setInterval(upd, 1000);
 }
 async function cancelSched(id){
-  if (!confirm(LANG==='fa'?'این زمان‌بندی لغو بشه؟':LANG==='ru'?'Отменить это запланированное письмо?':'Cancel this scheduled email?')) return;
+  if (!confirm(LANG==='ru'?'Отменить это запланированное письмо?':'Cancel this scheduled email?')) return;
   const j = await api('/api/schedule.php', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
-  if (j.ok) { toast(LANG==='fa'?'زمان‌بندی لغو شد':LANG==='ru'?'Запланированное письмо отменено':'Schedule canceled'); loadSched(); }
+  if (j.ok) { toast(LANG==='ru'?'Запланированное письмо отменено':'Schedule cancelled'led'); loadSched(); }
   else toast(j.error, 1);
 }
 $('schedFile').addEventListener('change', function(){
   const f = this.files[0];
   if (!f) return;
-  if (f.size > 1048576) { toast(LANG==='fa'?'پیوست زمان‌بندی‌شده حداکثر ۱ مگابایت است':LANG==='ru'?'Вложение для отложенного письма — максимум 1 МБ':'Scheduled-send attachments are limited to 1 MB', 1); this.value=''; return; }
+  if (f.size > 1048576) { toast(LANG==='ru'?'Вложение для отложенного письма — максимум 1 МБ':'Scheduled-send attachments are limited to 1 MB', 1); this.value=''; return; }
   SCHED_FILE = f;
-  $('schedDrop').textContent = '📎 ' + f.name + ' (' + fmtSize(f.size) + ') — ' + (LANG==='fa'?'برای حذف کلیک کن':LANG==='ru'?'нажмите для удаления':'click to remove');
+  $('schedDrop').textContent = '📎 ' + f.name + ' (' + fmtSize(f.size) + ') — ' + (LANG==='ru'?'Нажмите для удаления':LANG==='ru'?'нажмите для удаления':'click to remove');
   $('schedDrop').classList.add('has');
-  $('schedDrop').onclick = () => { SCHED_FILE = null; this.value=''; $('schedDrop').textContent = '📎 پیوست اختیاری (حداکثر ۱ مگابایت)'; $('schedDrop').classList.remove('has'); $('schedDrop').onclick = () => this.click(); };
+  $('schedDrop').onclick = () => { SCHED_FILE = null; this.value=''; $('schedDrop').textContent = '📎 Прикреплён опционально'ری (حداکثر ۱ مگابایت)'; $('schedDrop').classList.remove('has'); $('schedDrop').onclick = () => this.click(); };
 });
 
 /* ─────────── compose ─────────── */
@@ -1743,9 +1743,9 @@ $('fileInput').addEventListener('change', function(){
   this.value = '';
 });
 function addFile(f){
-  if (f.size > (ME?.quota?.max_upload_mb || 2) * 1048576) { toast(`${f.name}: ` + (LANG==='fa'?'بزرگ‌تر از حد مجاز':LANG==='ru'?'слишком большой':'too large'), 1); return; }
+  if (f.size > (ME?.quota?.max_upload_mb || 2) * 1048576) { toast(`${f.name}: ` + (LANG==='ru'?'Превышает лимит размера'از':LANG==='ru'?'слишком большой':'too large'), 1); return; }
   const cap = ME?.quota?.att_limit;
-  if (cap !== null && ATT_FILES.length >= cap) { toast((LANG==='fa'?`حداکثر ${faNum(cap)} پیوست مجازه`:LANG==='ru'?`Максимум ${cap} вложений`:`Up to ${cap} attachments allowed`), 1); return; }
+  if (cap !== null && ATT_FILES.length >= cap) { toast((LANG==='ru'?`Максимум ${cap} вложений`:LANG==='ru'?`Максимум ${cap} вложений`:`Up to ${cap} attachments allowed`), 1); return; }
   ATT_FILES.push(f); renderFiles();
 }
 const dz = $('dropzone');
@@ -1762,8 +1762,8 @@ async function doSend(){
 
   if ($('schedOn').checked) {
     const date = $('schedDate').value, time = $('schedTime').value;
-    if (!to) { toast(LANG==='fa'?'گیرنده رو بنویس':LANG==='ru'?'Укажите получателя':'Enter a recipient', 1); return; }
-    if (!date || !time) { toast(LANG==='fa'?'تاریخ و ساعت ارسال رو انتخاب کن':LANG==='ru'?'Выберите дату и время':'Pick a date and time', 1); return; }
+    if (!to) { toast(LANG==='ru'?'Укажите получателя':'Enter a recipient', 1); return; }
+    if (!date || !time) { toast(LANG==='ru'?'Выберите дату и время':'Pick a date and time', 1); return; }
     const picked = new Date(date + 'T' + time + ':00');
     const offsetMs = picked.getTime() - new Date(picked.toLocaleString('en-US', {timeZone:'Asia/Tehran'})).getTime();
     const tehranPicked = new Date(picked.getTime() - offsetMs);
@@ -1779,10 +1779,10 @@ async function doSend(){
     const j = await api('/api/schedule.php', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
     btn.disabled = false;
     if (!j.ok) { toast(j.error || t('err_generic'), 1); return; }
-    toast((LANG==='fa'?'⏰ برای ':LANG==='ru'?'⏰ Запланировано для ':'⏰ Scheduled for ') + to + ' — ' + j.send_at);
+    toast((LANG==='ru'? '⏰ Запланировано для ' : '⏰ Scheduled for ') + to + ' — ' + j.send_at);
     $('cmpTo').value = $('cmpSubject').value = $('cmpBody').value = '';
     SCHED_FILE = null; $('schedFile').value = '';
-    $('schedDrop').textContent = '📎 پیوست اختیاری (حداکثر ۱ مگابایت)';
+    $('schedDrop').textContent = '📎 Опциональное вложение (макс. 1 МБ)';
     $('schedDrop').classList.remove('has');
     toggleSched(); toggleSched();
     hideCompose();
@@ -1790,13 +1790,13 @@ async function doSend(){
     return;
   }
 
-  if (!to) { toast(LANG==='fa'?'گیرنده رو بنویس':LANG==='ru'?'Укажите получателя':'Enter a recipient', 1); return; }
+  if (!to) { toast(LANG==='ru'?'Укажите получателя':'Enter a recipient', 1); return; }
   const fd = new FormData();
   fd.append('to', to); fd.append('subject', subject); fd.append('body', body);
   for (const f of ATT_FILES) fd.append('attachments[]', f);
   const btn = $('sendBtn'); btn.disabled = true; btn.textContent = t('cp_sending');
   const r = await fetch('/api/send.php', {method:'POST', credentials:'same-origin', body:fd});
-  const j = await r.json().catch(() => ({ok:false, error:'پاسخ نامعتبر'}));
+  const j = await r.json().catch(() => ({ok:false, error:'Неверный ответ'}));
   btn.disabled = false; btn.textContent = t('cp_send');
   if (!j.ok) { toast(j.error || t('err_generic'), 1); return; }
   const sentMsg = t('t_sent', {to});
@@ -1849,7 +1849,7 @@ function genPreview(){
 function copyAddr(){
   navigator.clipboard.writeText($('genAddr').textContent)
     .then(() => toast(t('t_copied') + ' — ' + $('genAddr').textContent))
-    .catch(() => toast('کپی نشد — دستی انتخاب کن', 1));
+    .catch(() => toast('Не скопировано — выберите вручную', 1));
 }
 function scrollToGen(){
   document.getElementById('generator').scrollIntoView({behavior:'smooth'});
@@ -1857,13 +1857,13 @@ function scrollToGen(){
 }
 async function genRegister(){
   const name = $('genName').value.trim().toLowerCase();
-  if (!name) { randomName(); return toast(LANG==='fa'?'یک نام بنویس یا تاس بنداز 🎲':LANG==='ru'?'Введите имя или бросьте кубик 🎲':'Type a name or roll the dice 🎲', 1); }
+  if (!name) { randomName(); return toast(LANG==='ru'?'Введите имя или бросьте кубик 🎲':'Type a name or roll the dice 🎲', 1); }
   const btn = event.target.closest('button'); if (btn) btn.disabled = true;
   const j = await api('/api/auth.php', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({action:'register', username:name, password: $('genPass').textContent || genPassGen()})});
   if (btn) btn.disabled = false;
   if (!j.ok) return toast(j.error || t('err_generic'), 1);
-  toast((LANG==='fa'?'ساخته شد ✓ واردت می‌کنم...':LANG==='ru'?'Готово ✓ Входим…':'Created ✓ signing you in…'));
+  toast((LANG==='ru'? 'Готово ✓ Входим…' : 'Created ✓ signing you in…'));
   setTimeout(() => location.reload(), 700);
 }
 (function initGen(){
@@ -1908,7 +1908,7 @@ async function submitRequest(){
     body: JSON.stringify({kind, amount: kind==='premium'?0:amount, reason})});
   btn.disabled = false;
   if (!j.ok) { toast(j.error, 1); return; }
-  toast(LANG==='fa'?'درخواست ارسال شد — نتیجه از پنل ادمین اعلام می‌شه ✓':LANG==='ru'?'Запрос отправлен — ответ придёт после проверки ✓':'Request sent — the team will review it ✓');
+  toast(LANG==='ru'? 'Запрос отправлен — ответ придёт после проверки ✓' : 'Request sent — the team will review it ✓');
   $('rqReason').value = '';
   loadRequests();
 }
